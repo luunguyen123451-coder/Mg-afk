@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -27,10 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,9 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mgafk.app.data.model.ShopSnapshot
@@ -49,23 +49,11 @@ import com.mgafk.app.data.model.WatchlistItem
 import com.mgafk.app.data.repository.MgApi
 import com.mgafk.app.ui.components.AppCard
 import com.mgafk.app.ui.components.SpriteImage
-import com.mgafk.app.ui.theme.Accent
-import com.mgafk.app.ui.theme.AccentDim
-import com.mgafk.app.ui.theme.SurfaceBorder
-import com.mgafk.app.ui.theme.SurfaceDark
-import com.mgafk.app.ui.theme.TextMuted
-import com.mgafk.app.ui.theme.TextPrimary
-
-private val WATCHLIST_SHOP_TYPES = listOf("seed", "tool", "egg", "dawn", "snow", "thunder", "amber", "rain", "spooky")
+import com.mgafk.app.ui.theme.AppTheme
 
 /**
- * Card hiển thị danh sách Watchlist items.
- * User có thể thêm item từ shop hiện tại hoặc xoá từng item.
- *
- * @param watchlist  Danh sách item đang theo dõi (từ UiState)
- * @param shops      Danh sách shop hiện tại để chọn item thêm vào
- * @param onAdd      Callback khi user thêm item
- * @param onRemove   Callback khi user xoá item
+ * Watchlist: tracked items are bought automatically every time their shop restocks.
+ * Ported from the secondary repo, restyled with the main app's theme tokens.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,58 +69,57 @@ fun WatchlistCard(
     var showExportDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
 
+    val colors = AppTheme.colors
+
     AppCard(
         title = "Watchlist",
         persistKey = "watchlist",
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Import button
                 Box(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(SurfaceDark)
-                        .border(1.dp, SurfaceBorder, CircleShape)
+                        .background(colors.surfaceHigh)
+                        .border(1.dp, colors.outline, CircleShape)
                         .clickable { showImportDialog = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.FileUpload,
                         contentDescription = "Import watchlist",
-                        tint = TextMuted,
+                        tint = colors.textMuted,
                         modifier = Modifier.size(14.dp),
                     )
                 }
-                // Export button
                 Box(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(SurfaceDark)
-                        .border(1.dp, SurfaceBorder, CircleShape)
+                        .background(colors.surfaceHigh)
+                        .border(1.dp, colors.outline, CircleShape)
                         .clickable { showExportDialog = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.FileDownload,
                         contentDescription = "Export watchlist",
-                        tint = TextMuted,
+                        tint = colors.textMuted,
                         modifier = Modifier.size(14.dp),
                     )
                 }
-                // Add button
                 Box(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(AccentDim)
+                        .background(colors.accent.copy(alpha = 0.15f))
                         .clickable { showAddDialog = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add watchlist item",
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -141,8 +128,8 @@ fun WatchlistCard(
     ) {
         if (watchlist.isEmpty()) {
             Text(
-                text = "No items — tap + to add.\nApp will auto-buy when shop restocks.",
-                color = TextMuted,
+                text = "No items — tap + to add. The app auto-buys them when the shop restocks.",
+                color = colors.textMuted,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -163,7 +150,7 @@ fun WatchlistCard(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Auto-buy all stock on restock",
-                color = TextMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -204,14 +191,15 @@ fun WatchlistCard(
 @Composable
 private fun ExportWatchlistDialog(json: String, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val colors = AppTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Export watchlist", color = TextPrimary) },
+        title = { Text("Export watchlist", color = colors.textPrimary) },
         text = {
             Column {
                 Text(
                     text = "Copy this and paste it back in on a new install:",
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
@@ -219,11 +207,11 @@ private fun ExportWatchlistDialog(json: String, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(160.dp)
-                        .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
-                        .background(SurfaceDark, RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(8.dp))
+                        .background(colors.surfaceHigh, RoundedCornerShape(8.dp))
                         .padding(8.dp),
                 ) {
-                    Text(text = json, color = TextPrimary, fontSize = 11.sp)
+                    Text(text = json, color = colors.textPrimary, fontSize = 11.sp)
                 }
             }
         },
@@ -243,14 +231,15 @@ private fun ExportWatchlistDialog(json: String, onDismiss: () -> Unit) {
 private fun ImportWatchlistDialog(onImport: (String) -> Boolean, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
+    val colors = AppTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Import watchlist", color = TextPrimary) },
+        title = { Text("Import watchlist", color = colors.textPrimary) },
         text = {
             Column {
                 Text(
                     text = "Paste a watchlist export below. This replaces your current watchlist.",
-                    color = TextMuted,
+                    color = colors.textMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
@@ -263,7 +252,7 @@ private fun ImportWatchlistDialog(onImport: (String) -> Boolean, onDismiss: () -
                 if (failed) {
                     Text(
                         text = "Could not read that - check you copied the whole export.",
-                        color = androidx.compose.ui.graphics.Color(0xFFE57373),
+                        color = colors.bad,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(top = 4.dp),
                     )
@@ -286,6 +275,7 @@ private fun WatchlistChip(
     item: WatchlistItem,
     onRemove: () -> Unit,
 ) {
+    val colors = AppTheme.colors
     val displayName = MgApi.itemDisplayName(item.itemId)
     val spriteCategory = when (item.shopType) {
         "seed" -> "plants"
@@ -295,7 +285,6 @@ private fun WatchlistChip(
         "snow" -> "plants"
         "spooky" -> when {
             item.itemId.lowercase().contains("egg") -> "eggs"
-            item.itemId.lowercase().let { it.contains("knife") || it.contains("lantern") } -> "items"
             else -> "plants"
         }
         "thunder" -> when {
@@ -305,12 +294,10 @@ private fun WatchlistChip(
         }
         "amber" -> when {
             item.itemId.lowercase().contains("egg") -> "eggs"
-            item.itemId.lowercase().let { it.contains("shard") || it.contains("capsule") || it.contains("hunger") || it.contains("strength") } -> "items"
-            else -> "plants"
-        }
-        "snow" -> when {
-            item.itemId.lowercase().contains("egg") -> "eggs"
-            item.itemId.lowercase().contains("ward") -> "items"
+            item.itemId.lowercase().let {
+                it.contains("shard") || it.contains("capsule") ||
+                    it.contains("hunger") || it.contains("strength")
+            } -> "items"
             else -> "plants"
         }
         "rain" -> if (item.itemId.lowercase().contains("ward")) "items" else "plants"
@@ -323,8 +310,8 @@ private fun WatchlistChip(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .border(1.dp, SurfaceBorder, RoundedCornerShape(20.dp))
-            .background(SurfaceDark, RoundedCornerShape(20.dp))
+            .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
+            .background(colors.surfaceHigh, RoundedCornerShape(20.dp))
             .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         if (spriteUrl != null) {
@@ -336,11 +323,11 @@ private fun WatchlistChip(
         }
         Text(
             text = displayName,
-            color = TextPrimary,
+            color = colors.textPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.width(2.dp))
         Box(
@@ -353,7 +340,7 @@ private fun WatchlistChip(
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "Remove",
-                tint = TextMuted,
+                tint = colors.textMuted,
                 modifier = Modifier.size(12.dp),
             )
         }
@@ -367,59 +354,53 @@ private fun AddWatchlistDialog(
     onAdd: (shopType: String, itemId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = AppTheme.colors
     val existing = existingWatchlist.map { it.shopType to it.itemId }.toSet()
 
-    // Lấy toàn bộ items từ MgApi, chia theo nhóm
-    val groupedItems = remember(existingWatchlist, shops) {
-        // Weather shops: merge live snapshot items with ALL known items from MgApi
-        // so user can add items even when the shop is currently closed
-        fun weatherItems(shopType: String): List<com.mgafk.app.data.repository.MgApi.GameEntry> {
-            val liveItems = shops.find { it.type == shopType }?.itemNames
-                ?.mapNotNull { MgApi.findItem(it) } ?: emptyList()
-            val allKnown = MgApi.getPlants().values.filter {
-                it.id.contains(shopType, ignoreCase = true) ||
-                liveItems.any { l -> l.id == it.id }
-            }
-            return (liveItems + allKnown)
-                .distinctBy { it.id }
-                .filter { (shopType to it.id) !in existing }
-                .sortedBy { it.name }
+    fun weatherItems(shopType: String): List<MgApi.GameEntry> {
+        val liveItems = shops.find { it.type == shopType }?.itemNames
+            ?.mapNotNull { MgApi.findItem(it) } ?: emptyList()
+        val allKnown = MgApi.getPlants().values.filter { entry ->
+            entry.id.contains(shopType, ignoreCase = true) ||
+                liveItems.any { live -> live.id == entry.id }
         }
-
-        // Helper: merge live shop items + fallback keyword list
-        fun liveOrFallback(
-            type: String,
-            eggKeywords: List<String> = emptyList(),
-            plantKeywords: List<String> = emptyList(),
-            itemKeywords: List<String> = emptyList(),
-        ): List<MgApi.GameEntry> {
-            val live = shops.find { it.type == type }?.itemNames
-                ?.mapNotNull { MgApi.findItem(it) } ?: emptyList()
-            val liveFiltered = live.filter { (type to it.id) !in existing }
-            if (liveFiltered.isNotEmpty()) return liveFiltered.sortedBy { it.name }
-            // Shop closed — show known items by keyword
-            val eggs = if (eggKeywords.isEmpty()) emptyList() else
-                MgApi.getEggs().values.filter { e ->
-                    eggKeywords.any { k -> e.id.lowercase().contains(k) }
-                }.filter { (type to it.id) !in existing }
-            val plants = if (plantKeywords.isEmpty()) emptyList() else
-                MgApi.getPlants().values.filter { p ->
-                    plantKeywords.any { k -> p.id.lowercase().contains(k) }
-                }.filter { (type to it.id) !in existing }
-            val items = if (itemKeywords.isEmpty()) emptyList() else
-                MgApi.getItems().values.filter { i ->
-                    itemKeywords.any { k -> i.id.lowercase().contains(k) }
-                }.filter { (type to it.id) !in existing }
-            return (eggs + plants + items).distinctBy { it.id }.sortedBy { it.name }
-        }
-
-        // Egg shop: chỉ Common/Uncommon/Rare/Legendary/Mythical/Divine (không có weather eggs)
-        val weatherEggKeywords = listOf("dawn", "snow", "thunder", "amber", "rain", "frost")
-        val regularEggs = MgApi.getEggs().values
-            .filter { e -> weatherEggKeywords.none { k -> e.id.lowercase().contains(k) } }
-            .filter { ("egg" to it.id) !in existing }
+        return (liveItems + allKnown)
+            .distinctBy { it.id }
+            .filter { (shopType to it.id) !in existing }
             .sortedBy { it.name }
+    }
 
+    fun liveOrFallback(
+        type: String,
+        eggKeywords: List<String> = emptyList(),
+        plantKeywords: List<String> = emptyList(),
+        itemKeywords: List<String> = emptyList(),
+    ): List<MgApi.GameEntry> {
+        val live = shops.find { it.type == type }?.itemNames
+            ?.mapNotNull { MgApi.findItem(it) } ?: emptyList()
+        val liveFiltered = live.filter { (type to it.id) !in existing }
+        if (liveFiltered.isNotEmpty()) return liveFiltered.sortedBy { it.name }
+        val eggs = if (eggKeywords.isEmpty()) emptyList() else
+            MgApi.getEggs().values.filter { e ->
+                eggKeywords.any { k -> e.id.lowercase().contains(k) }
+            }.filter { (type to it.id) !in existing }
+        val plants = if (plantKeywords.isEmpty()) emptyList() else
+            MgApi.getPlants().values.filter { p ->
+                plantKeywords.any { k -> p.id.lowercase().contains(k) }
+            }.filter { (type to it.id) !in existing }
+        val items = if (itemKeywords.isEmpty()) emptyList() else
+            MgApi.getItems().values.filter { i ->
+                itemKeywords.any { k -> i.id.lowercase().contains(k) }
+            }.filter { (type to it.id) !in existing }
+        return (eggs + plants + items).distinctBy { it.id }.sortedBy { it.name }
+    }
+
+    val regularEggs = MgApi.getEggs().values
+        .filter { e -> listOf("dawn", "snow", "thunder", "amber", "rain", "frost").none { k -> e.id.lowercase().contains(k) } }
+        .filter { ("egg" to it.id) !in existing }
+        .sortedBy { it.name }
+
+    val groupedItems = remember(existingWatchlist, shops) {
         mapOf(
             "seed" to MgApi.getPlants().values
                 .filter { ("seed" to it.id) !in existing }
@@ -428,63 +409,37 @@ private fun AddWatchlistDialog(
                 .filter { ("tool" to it.id) !in existing }
                 .sortedBy { it.name },
             "egg" to regularEggs,
-
-            // ── DAWN SHOP ─────────────────────────────────────────────────────
-            // Seeds: Dawnbinder Pod, Dawnbreaker Spore + dawn/moon keywords
-            // Eggs: Dawn Egg
-            // Ward: không có (dawn không có ward shard)
             "dawn" to liveOrFallback(
                 type = "dawn",
                 eggKeywords = listOf("dawn"),
                 plantKeywords = listOf("dawn", "dawnbinder", "dawnbreaker", "moonbinder"),
             ),
-
-            // ── SNOW SHOP ─────────────────────────────────────────────────────
-            // Seeds: snow/frost/ice plants
-            // Eggs: Snow Egg / Frost Egg
-            // Ward: Snow Ward Shard
             "snow" to liveOrFallback(
                 type = "snow",
                 eggKeywords = listOf("snow", "frost"),
                 plantKeywords = listOf("snow", "frost", "ice", "frozen", "blizzard"),
                 itemKeywords = listOf("snowward", "snow_ward", "snow ward"),
             ),
-
-            // ── THUNDER SHOP ──────────────────────────────────────────────────
-            // Seeds: Cattail, Cardoon, Prickly Pear, Milkcap + thunder/storm
-            // Eggs: Thunder Egg
-            // Ward: Thunder Ward Shard
             "thunder" to liveOrFallback(
                 type = "thunder",
                 eggKeywords = listOf("thunder"),
                 plantKeywords = listOf("thunder", "storm", "cattail", "cardoon", "prickly", "milkcap", "stormcap"),
                 itemKeywords = listOf("thunderward", "thunder_ward", "thunder ward"),
             ),
-
-            // ── AMBER SHOP ────────────────────────────────────────────────────
-            // Eggs: Amber Egg
-            // Seeds: Emberbloom, Persimmon, Habanero, Marigold, Moonbinder Pod
-            // Shards: Hunger, XP, Strength (pet shards — NOT ward shards)
             "amber" to liveOrFallback(
                 type = "amber",
                 eggKeywords = listOf("amber"),
                 plantKeywords = listOf("ember", "amber", "persimmon", "habanero", "marigold", "moonbinder"),
-                itemKeywords = listOf("hunger", "xp", "strength", "hungershard", "xpshard", "strengthshard",
-                                      "hunger_shard", "xp_shard", "strength_shard",
-                                      "amber capsule", "ambercapsule"),
+                itemKeywords = listOf(
+                    "hunger", "xp", "strength", "hungershard", "xpshard", "strengthshard",
+                    "hunger_shard", "xp_shard", "strength_shard", "amber capsule", "ambercapsule",
+                ),
             ),
-
-            // ── RAIN SHOP ─────────────────────────────────────────────────────
-            // Seeds: Clover, Delphinium, Mushroom, Violet Cort + rain plants
-            // Ward: Rain Ward Shard
             "rain" to liveOrFallback(
                 type = "rain",
                 plantKeywords = listOf("clover", "delphinium", "mushroom", "violet", "rain", "cort"),
                 itemKeywords = listOf("rainward", "rain_ward", "rain ward"),
             ),
-
-            // -- SPOOKY SHOP (seasonal) --
-            // Mixes seeds, an egg, and tools/decor in one shop like the Tool shop does.
             "spooky" to liveOrFallback(
                 type = "spooky",
                 eggKeywords = listOf("spooky", "ghost"),
@@ -505,21 +460,19 @@ private fun AddWatchlistDialog(
             focusManager.clearFocus()
             onDismiss()
         },
-        title = { Text("Add to Watchlist", color = TextPrimary) },
-        containerColor = SurfaceDark,
+        title = { Text("Add to Watchlist", color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Chọn item để tự động mua khi shop restock.",
-                    color = TextMuted,
+                    "Pick an item — it is bought automatically when the shop restocks.",
+                    color = colors.textMuted,
                     fontSize = 13.sp,
                 )
 
-                // Tab bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(8.dp))
                         .clip(RoundedCornerShape(8.dp)),
                 ) {
                     tabLabels.forEachIndexed { index, label ->
@@ -527,7 +480,7 @@ private fun AddWatchlistDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(if (selected) AccentDim else SurfaceDark)
+                                .background(if (selected) colors.accent.copy(alpha = 0.12f) else colors.surfaceHigh)
                                 .clickable {
                                     selectedTab = index
                                     searchQuery = ""
@@ -538,36 +491,23 @@ private fun AddWatchlistDialog(
                         ) {
                             Text(
                                 text = label,
-                                color = if (selected) TextPrimary else TextMuted,
-                                fontSize = 13.sp,
+                                color = if (selected) colors.textPrimary else colors.textMuted,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                     }
                 }
 
-                // Search box
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search…", color = TextMuted, fontSize = 13.sp) },
+                    placeholder = { Text("Search…", color = colors.textMuted, fontSize = 13.sp) },
                     singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onDone = { focusManager.clearFocus() },
-                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
-                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentDim,
-                        unfocusedBorderColor = SurfaceBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                    ),
                 )
 
-                // Item list
                 val shopType = tabTypes[selectedTab]
                 val items = groupedItems[shopType]
                     ?.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
@@ -582,8 +522,8 @@ private fun AddWatchlistDialog(
                     if (items.isEmpty()) {
                         item {
                             Text(
-                                "Không có item nào",
-                                color = TextMuted,
+                                "No items here",
+                                color = colors.textMuted,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(8.dp),
                             )
@@ -604,7 +544,10 @@ private fun AddWatchlistDialog(
                                 }
                                 "amber" -> when {
                                     entry.id.lowercase().contains("egg") -> "eggs"
-                                    entry.id.lowercase().let { it.contains("shard") || it.contains("capsule") || it.contains("hunger") || it.contains("strength") } -> "items"
+                                    entry.id.lowercase().let {
+                                        it.contains("shard") || it.contains("capsule") ||
+                                            it.contains("hunger") || it.contains("strength")
+                                    } -> "items"
                                     else -> "plants"
                                 }
                                 "snow" -> when {
@@ -638,7 +581,7 @@ private fun AddWatchlistDialog(
                                 }
                                 Text(
                                     text = entry.name,
-                                    color = TextPrimary,
+                                    color = colors.textPrimary,
                                     fontSize = 14.sp,
                                 )
                             }
@@ -653,7 +596,7 @@ private fun AddWatchlistDialog(
                 focusManager.clearFocus()
                 onDismiss()
             }) {
-                Text("Đóng", color = TextMuted)
+                Text("Close", color = colors.textMuted)
             }
         },
     )

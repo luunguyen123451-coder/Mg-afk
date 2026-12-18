@@ -94,19 +94,13 @@ data class AppSettings(
     // Garden - where a seed or a potted plant lands when planted by hand
     val plantPlacementMode: PlantPlacementMode = PlantPlacementMode.FREE_TILE,
 
+    // Garden - automatically harvest mature crops matching the rule below
+    val autoHarvest: AutoHarvestConfig = AutoHarvestConfig(),
+
     // Storages - auto-consolidate inventory stacks into matching storage slots
     val autoStockSeedSilo: Boolean = false,
     val autoStockDecorShed: Boolean = false,
     val autoStockToolShack: Boolean = false,
-
-    // Auto-grow eggs: tự động grow khi có trong inventory + có tile trống
-    val autoGrowEggIds: List<String> = emptyList(),
-
-    // Auto-hatch eggs: tự động hatch tất cả trứng đã đủ thời gian
-    val autoHatchEggs: Boolean = false,
-
-    // Auto-use Hunger Potion: tự động dùng khi pet active xuống dưới ngưỡng này (0 = tắt)
-    val autoPotionThreshold: Double = 0.0,
 
     // Play in game - inject the Gemini userscript into the WebView
     val injectGeminiMod: Boolean = true,
@@ -129,6 +123,9 @@ data class AppSettings(
 
     // Developer
     val showDebugMenu: Boolean = false,
+
+    // Look and feel, edited on the Customize screen
+    val appearance: Appearance = Appearance(),
 )
 
 /**

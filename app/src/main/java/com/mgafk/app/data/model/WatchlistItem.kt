@@ -3,12 +3,14 @@ package com.mgafk.app.data.model
 import kotlinx.serialization.Serializable
 
 /**
- * Một item trong watchlist — khi restock sẽ tự động mua hết stock.
+ * One tracked shop item: when its shop restocks, the app buys every unit left in stock.
  *
- * Port từ Python: _do_check_watchlist() trong main.py
+ * Ported from the secondary repo's Python watchlist (`_do_check_watchlist`).
  */
 @Serializable
 data class WatchlistItem(
-    val shopType: String,   // "seed" | "tool" | "egg" | "thunder" | "thunder"
-    val itemId: String,     // e.g. "Carrot", "WateringCan", "CatEgg", "ThunderEgg", "ThunderEgg"
+    /** Shop key: "seed", "tool", "egg", "decor", "dawn", "snow", "thunder", "amber", "rain", "spooky". */
+    val shopType: String,
+    /** Game item id, e.g. "Carrot", "WateringCan", "ThunderEgg". */
+    val itemId: String,
 )

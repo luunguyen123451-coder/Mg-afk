@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.screens.connection
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,11 +24,6 @@ import com.mgafk.app.data.model.Session
 import com.mgafk.app.data.model.SessionStatus
 import com.mgafk.app.ui.components.AppCard
 import com.mgafk.app.ui.components.StatusChip
-import com.mgafk.app.ui.theme.Accent
-import com.mgafk.app.ui.theme.StatusConnected
-import com.mgafk.app.ui.theme.StatusError
-import com.mgafk.app.ui.theme.SurfaceBorder
-import com.mgafk.app.ui.theme.TextMuted
 
 @Composable
 fun ConnectionCard(
@@ -41,10 +37,10 @@ fun ConnectionCard(
     modifier: Modifier = Modifier,
 ) {
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        unfocusedBorderColor = SurfaceBorder,
-        focusedBorderColor = Accent,
-        cursorColor = Accent,
-        unfocusedLabelColor = TextMuted,
+        unfocusedBorderColor = AppTheme.colors.surfaceHigh,
+        focusedBorderColor = AppTheme.colors.accent,
+        cursorColor = AppTheme.colors.accent,
+        unfocusedLabelColor = AppTheme.colors.textMuted,
     )
 
     AppCard(
@@ -62,7 +58,7 @@ fun ConnectionCard(
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = AppTheme.shapes.smallShape,
             colors = fieldColors,
         )
 
@@ -74,7 +70,7 @@ fun ConnectionCard(
             label = { Text("Room code (optional)", fontSize = 12.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = AppTheme.shapes.smallShape,
             colors = fieldColors,
         )
 
@@ -86,7 +82,7 @@ fun ConnectionCard(
                 onClick = onLogin,
                 modifier = Modifier.weight(1f),
                 enabled = !session.connected && !session.busy,
-                shape = RoundedCornerShape(12.dp),
+                shape = AppTheme.shapes.smallShape,
             ) {
                 Text("Login with Discord", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
@@ -94,7 +90,7 @@ fun ConnectionCard(
             OutlinedButton(
                 onClick = onLogout,
                 enabled = session.cookie.isNotBlank() && !session.connected,
-                shape = RoundedCornerShape(12.dp),
+                shape = AppTheme.shapes.smallShape,
             ) {
                 Text("Logout", fontSize = 12.sp)
             }
@@ -105,7 +101,7 @@ fun ConnectionCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = session.error,
-                color = StatusError,
+                color = AppTheme.colors.bad,
                 fontSize = 11.sp,
             )
         }
@@ -119,9 +115,9 @@ fun ConnectionCard(
                 .fillMaxWidth()
                 .height(44.dp),
             enabled = !session.busy && session.cookie.isNotBlank(),
-            shape = RoundedCornerShape(12.dp),
+            shape = AppTheme.shapes.smallShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (session.connected) StatusError else StatusConnected,
+                containerColor = if (session.connected) AppTheme.colors.bad else AppTheme.colors.good,
             ),
         ) {
             Text(

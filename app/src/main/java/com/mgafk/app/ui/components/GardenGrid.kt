@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.components
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -42,9 +43,6 @@ import androidx.compose.ui.input.pointer.positionChanged
 import kotlin.math.abs
 import kotlin.math.hypot
 import androidx.compose.ui.unit.dp
-import com.mgafk.app.ui.theme.SurfaceCard
-import com.mgafk.app.ui.theme.SurfaceDark
-import com.mgafk.app.ui.theme.TextPrimary
 
 /**
  * Shared dirt-grid layout/zoom machinery for every view that draws the garden as a map: the
@@ -168,8 +166,8 @@ private fun GridControls(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceCard.copy(alpha = 0.85f))
+            .clip(AppTheme.shapes.smallShape)
+            .background(AppTheme.colors.surface.copy(alpha = 0.85f))
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -184,11 +182,11 @@ private fun ControlButton(icon: ImageVector, description: String, onClick: () ->
         modifier = Modifier
             .size(26.dp)
             .clip(CircleShape)
-            .background(SurfaceDark)
+            .background(AppTheme.colors.surfaceHigh)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = description, tint = AppTheme.colors.textPrimary, modifier = Modifier.size(15.dp))
     }
 }
 

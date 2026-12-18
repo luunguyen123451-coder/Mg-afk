@@ -15,9 +15,14 @@ import kotlinx.serialization.json.longOrNull
 data class ShopModel(
     val type: String,
     val inventory: JsonArray = JsonArray(emptyList()),
-    val secondsUntilRestock: Int = 0,
     /** Id of the restock the inventory belongs to. Null before the shop's first restock. */
     val restockId: String? = null,
+    /**
+     * When the stock on display runs out. Bundle 1422 sends this instead of a
+     * `secondsUntilRestock` countdown: the game counts down to it itself, and so do we
+     * (see [com.mgafk.app.data.model.ShopSnapshot.secondsUntilRestock]).
+     */
+    val deadlineMs: Long = 0L,
 ) {
     /** Items with initialStock > 0 */
     fun getAvailable(): List<JsonObject> =
@@ -58,6 +63,18 @@ data class ShopModel(
         }.toMap()
 
     /**
+     * Item name → the `itemType` the game gives it (Seed, Tool, Egg, Decor), for the entries in
+     * stock. Kept up to the purchase, so buying does not depend on the MG API catalogue.
+     */
+    fun getItemTypes(): Map<String, String> =
+        getAvailable().mapNotNull { obj ->
+            val itemType = (obj["itemType"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val key = keyForItemType(itemType) ?: return@mapNotNull null
+            val name = (obj[key] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            name to itemType
+        }.toMap()
+
+    /**
      * What the player bought in THIS restock, from their `shopPurchases[type]` entry.
      *
      * Since game version 1284 an entry is `{ restockId, startedAtMs, purchases }` and is no
@@ -82,21 +99,12 @@ data class ShopModel(
     }
 
     companion object {
-        fun fromState(type: String, data: JsonObject, currentTimeMs: Long = 0L): ShopModel {
-            // The server stopped sending secondsUntilRestock and now sends deadlineMs instead
-            // (the UTC timestamp the current stock ends, 0 while closed). Derive the countdown
-            // from that when present, falling back to the old field for safety.
-            val deadlineMs = data["deadlineMs"]?.jsonPrimitive?.longOrNull
-            val secondsUntilRestock = if (deadlineMs != null && deadlineMs > 0) {
-                maxOf(0, ((deadlineMs - currentTimeMs) / 1000).toInt())
-            } else {
-                data["secondsUntilRestock"]?.jsonPrimitive?.intOrNull ?: 0
-            }
+        fun fromState(type: String, data: JsonObject): ShopModel {
             return ShopModel(
                 type = type,
                 inventory = data["inventory"] as? JsonArray ?: JsonArray(emptyList()),
-                secondsUntilRestock = secondsUntilRestock,
                 restockId = (data["restockId"] as? JsonPrimitive)?.contentOrNull,
+                deadlineMs = data["deadlineMs"]?.jsonPrimitive?.longOrNull ?: 0L,
             )
         }
     }

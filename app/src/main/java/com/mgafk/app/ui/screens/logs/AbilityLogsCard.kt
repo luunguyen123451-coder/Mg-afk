@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.screens.logs
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,30 +37,12 @@ import androidx.compose.ui.unit.sp
 import com.mgafk.app.data.model.AbilityFormatter
 import com.mgafk.app.data.model.AbilityLog
 import com.mgafk.app.data.repository.MgApi
+import com.mgafk.app.ui.components.abilityBrush
 import com.mgafk.app.ui.components.AppCard
 import com.mgafk.app.ui.components.SpriteImage
-import com.mgafk.app.ui.theme.Accent
-import com.mgafk.app.ui.theme.SurfaceBorder
-import com.mgafk.app.ui.theme.SurfaceDark
-import com.mgafk.app.ui.theme.TextMuted
-import com.mgafk.app.ui.theme.TextPrimary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-/** Parse ability color string into a Brush (gradient or solid). Same logic as PetHungerCard. */
-private fun parseAbilityBrush(raw: String?): Brush {
-    if (raw == null) return SolidColor(Color(0xFF646464))
-    val hexPattern = Regex("#[0-9A-Fa-f]{6}")
-    val hexColors = hexPattern.findAll(raw).mapNotNull { match ->
-        try { Color(android.graphics.Color.parseColor(match.value)) } catch (_: Exception) { null }
-    }.toList()
-    if (hexColors.size >= 2 && raw.contains("gradient", ignoreCase = true)) {
-        return Brush.linearGradient(hexColors)
-    }
-    if (hexColors.isNotEmpty()) return SolidColor(hexColors.first())
-    return try { SolidColor(Color(android.graphics.Color.parseColor(raw))) } catch (_: Exception) { SolidColor(Color(0xFF646464)) }
-}
 
 @Composable
 fun AbilityLogsCard(
@@ -95,12 +78,12 @@ fun AbilityLogsCard(
         trailing = {
             if (logs.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${filteredLogs.size}/${logs.size}", fontSize = 11.sp, color = TextMuted)
+                    Text("${filteredLogs.size}/${logs.size}", fontSize = 11.sp, color = AppTheme.colors.textMuted)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Clear",
                         fontSize = 11.sp,
-                        color = Accent,
+                        color = AppTheme.colors.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onClear() }
@@ -111,7 +94,7 @@ fun AbilityLogsCard(
         },
     ) {
         if (logs.isEmpty()) {
-            Text("No abilities logged yet.", fontSize = 12.sp, color = TextMuted)
+            Text("No abilities logged yet.", fontSize = 12.sp, color = AppTheme.colors.textMuted)
         } else {
             TextField(
                 value = query,
@@ -121,20 +104,20 @@ fun AbilityLogsCard(
                 textStyle = TextStyle(fontSize = 12.sp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(AppTheme.shapes.smallShape),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = SurfaceDark,
-                    unfocusedContainerColor = SurfaceDark,
+                    focusedContainerColor = AppTheme.colors.surfaceHigh,
+                    unfocusedContainerColor = AppTheme.colors.surfaceHigh,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
-                    cursorColor = Accent,
+                    cursorColor = AppTheme.colors.accent,
                 ),
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             if (filteredLogs.isEmpty()) {
-                Text("No matching logs.", fontSize = 12.sp, color = TextMuted)
+                Text("No matching logs.", fontSize = 12.sp, color = AppTheme.colors.textMuted)
             } else {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 400.dp),
@@ -152,7 +135,7 @@ fun AbilityLogsCard(
 private fun LogRow(log: AbilityLog, dateFormat: SimpleDateFormat, apiReady: Boolean) {
     val entry = remember(log.action, apiReady) { MgApi.getAbilities()[log.action] }
     val abilityName = entry?.name ?: log.action
-    val abilityBrush = remember(entry?.color) { parseAbilityBrush(entry?.color) }
+    val brush = remember(log.action, apiReady) { abilityBrush(log.action) }
     val description = remember(log.action, log.params) { AbilityFormatter.format(log) }
     val petLabel = log.petName.ifBlank { log.petSpecies }
 
@@ -160,8 +143,8 @@ private fun LogRow(log: AbilityLog, dateFormat: SimpleDateFormat, apiReady: Bool
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceBorder.copy(alpha = 0.3f))
+            .clip(AppTheme.shapes.smallShape)
+            .background(AppTheme.colors.surfaceHigh.copy(alpha = 0.3f))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -193,14 +176,14 @@ private fun LogRow(log: AbilityLog, dateFormat: SimpleDateFormat, apiReady: Bool
                     maxLines = 1,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(abilityBrush, alpha = 0.85f)
+                        .background(brush, alpha = 0.85f)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = dateFormat.format(Date(log.timestamp)),
                     fontSize = 10.sp,
-                    color = TextMuted,
+                    color = AppTheme.colors.textMuted,
                 )
             }
 

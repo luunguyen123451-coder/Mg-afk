@@ -131,6 +131,12 @@ data class InventorySnapshot(
     val pets: List<InventoryPetItem> = emptyList(),
     val tools: List<InventoryToolItem> = emptyList(),
     val decors: List<InventoryDecorItem> = emptyList(),
+    /**
+     * The tools pinned in the game's tool ring (`inventory.toolRing`), by
+     * [InventoryToolItem.storageKey]. A pinned tool stays in [tools] but the game leaves it
+     * out of the bag limit: see [com.mgafk.app.data.repository.StorageCapacity.bagCount].
+     */
+    val toolRingIds: List<String> = emptyList(),
 )
 
 @Serializable
@@ -280,8 +286,26 @@ data class ShopSnapshot(
     val itemNames: List<String> = emptyList(),
     val itemStocks: Map<String, Int> = emptyMap(),
     val initialStocks: Map<String, Int> = emptyMap(),
-    val secondsUntilRestock: Int = 0,
-)
+    /** Identifies the stock currently on display. Null while the shop is closed. */
+    val restockId: String? = null,
+    /** When the stock on display runs out, in server epoch milliseconds. */
+    val deadlineMs: Long = 0L,
+    /**
+     * Item name → the `itemType` the game's shop entry gives it (Seed, Tool, Egg, Decor). The
+     * purchase sends it, so an item the MG API catalogue does not know yet can still be bought.
+     */
+    val itemTypes: Map<String, String> = emptyMap(),
+) {
+    /**
+     * Seconds left before the shop restocks, the way the game computes it: rounded up, never
+     * below zero, and zero for a closed shop (one with no stock cycle).
+     */
+    fun secondsUntilRestock(nowMs: Long): Int {
+        if (restockId == null) return 0
+        val leftMs = deadlineMs - nowMs
+        return if (leftMs <= 0) 0 else ((leftMs + 999) / 1000).toInt()
+    }
+}
 
 /** WebSocket debug log entry */
 @Serializable

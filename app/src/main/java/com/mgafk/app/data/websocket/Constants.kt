@@ -66,9 +66,6 @@ object Constants {
 
     val RESTOCK_SECONDS = mapOf(
         "seed" to 300, "tool" to 600, "egg" to 900, "decor" to 3600,
-        "thunder" to 300,
-        "amber" to 300,
-        "rain" to 300,
     )
 
     val WEATHER_MAP = mapOf(

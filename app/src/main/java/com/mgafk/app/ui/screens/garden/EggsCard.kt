@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.screens.garden
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,98 +54,29 @@ import androidx.compose.ui.window.Dialog
 import com.mgafk.app.data.model.GardenEggSnapshot
 import com.mgafk.app.data.model.InventoryPetItem
 import com.mgafk.app.data.repository.MgApi
+import com.mgafk.app.ui.components.abilityBrush
 import com.mgafk.app.ui.components.AppCard
 import com.mgafk.app.ui.components.SpriteImage
 import com.mgafk.app.ui.components.mutationSpriteUrl
 import com.mgafk.app.ui.components.sortMutations
-import com.mgafk.app.ui.theme.Accent
-import com.mgafk.app.ui.theme.StatusConnected
-import com.mgafk.app.ui.theme.SurfaceCard
-import com.mgafk.app.ui.theme.SurfaceDark
-import com.mgafk.app.ui.theme.TextMuted
-import com.mgafk.app.ui.theme.TextPrimary
-import com.mgafk.app.ui.theme.TextSecondary
+import com.mgafk.app.ui.theme.rarityColor
 import com.mgafk.app.ui.theme.rarityBorder
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.mgafk.app.data.repository.PetTileStrength
+import com.mgafk.app.ui.components.TILE_MIN_WIDTH
+import com.mgafk.app.ui.components.TILE_SPACING
+import com.mgafk.app.ui.components.formatTimeRemaining
 
 // Rarity colors
-private val RarityCommon = Color(0xFFE7E7E7)
-private val RarityUncommon = Color(0xFF67BD4D)
-private val RarityRare = Color(0xFF0071C6)
-private val RarityLegendary = Color(0xFFFFC734)
-private val RarityMythical = Color(0xFF9944A7)
-private val RarityDivine = Color(0xFFFF7835)
-private val RarityCelestial = Color(0xFFFF00FF)
 
-private fun rarityColor(rarity: String?): Color = when (rarity?.lowercase()) {
-    "common" -> RarityCommon
-    "uncommon" -> RarityUncommon
-    "rare" -> RarityRare
-    "legendary" -> RarityLegendary
-    "mythical", "mythic" -> RarityMythical
-    "divine" -> RarityDivine
-    "celestial" -> RarityCelestial
-    else -> TextMuted
-}
-
-private val TILE_MIN_WIDTH = 76.dp
-private val TILE_SPACING = 6.dp
-
-// STR helpers (same as InventoryCard)
-private const val XP_PER_HOUR = 3600.0
-private const val BASE_STR = 80
-private const val MAX_STR = 100
-private const val STR_GAINED = 30
-
-private fun maxStr(species: String, scale: Double): Int {
-    val ms = MgApi.findPet(species)?.maxScale ?: return BASE_STR
-    if (scale <= 1.0) return BASE_STR
-    if (scale >= ms) return MAX_STR
-    return (BASE_STR + 20 * (scale - 1.0) / (ms - 1.0)).toInt()
-}
-
-private fun curStr(species: String, xp: Double, max: Int): Int {
-    val htm = MgApi.findPet(species)?.hoursToMature ?: return max - STR_GAINED
-    val gained = minOf(STR_GAINED / htm * (xp / XP_PER_HOUR), STR_GAINED.toDouble())
-    return ((max - STR_GAINED) + gained).toInt()
-}
-
-private fun formatTimeRemaining(endTime: Long, now: Long): String {
-    val remaining = (endTime - now).coerceAtLeast(0)
-    if (remaining <= 0) return ""
-    val totalSec = remaining / 1000
-    val hours = totalSec / 3600
-    val minutes = (totalSec % 3600) / 60
-    val seconds = totalSec % 60
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
-    }
-}
-
-/** Parse ability color - returns a Brush (gradient or solid). Same as PetHungerCard. */
-private fun parseAbilityBrush(raw: String?): Brush {
-    if (raw == null) return SolidColor(Color(0xFF646464))
-    val hexPattern = Regex("#[0-9A-Fa-f]{6}")
-    val hexColors = hexPattern.findAll(raw).mapNotNull { match ->
-        try { Color(android.graphics.Color.parseColor(match.value)) } catch (_: Exception) { null }
-    }.toList()
-    if (hexColors.size >= 2 && raw.contains("gradient", ignoreCase = true)) {
-        return Brush.linearGradient(hexColors)
-    }
-    if (hexColors.isNotEmpty()) return SolidColor(hexColors.first())
-    return try { SolidColor(Color(android.graphics.Color.parseColor(raw))) } catch (_: Exception) { SolidColor(Color(0xFF646464)) }
-}
 
 @Composable
 fun EggsCard(
     eggs: List<GardenEggSnapshot>,
     apiReady: Boolean = false,
     onHatch: (slot: Int) -> Unit = {},
-    onHatchAll: () -> Unit = { -> },
     lastHatchedPet: InventoryPetItem? = null,
     lastHatchedEggId: String = "",
     instantHatch: Boolean = false,
@@ -161,37 +93,21 @@ fun EggsCard(
         }
     }
 
-    val matureCount = eggs.count { now >= it.maturedAt }
-
     AppCard(
         title = "Eggs",
         trailing = {
-            if (matureCount > 0 && apiReady) {
-                androidx.compose.material3.TextButton(
-                    onClick = onHatchAll,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        "Hatch All ($matureCount)",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Accent,
-                    )
-                }
-            } else {
-                Text(
-                    "${eggs.size} eggs",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Accent.copy(alpha = 0.7f),
-                )
-            }
+            Text(
+                text = "${eggs.size} eggs",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = AppTheme.colors.accent.copy(alpha = 0.7f),
+            )
         },
         collapsible = true,
         persistKey = "garden.eggs",
     ) {
         if (eggs.isEmpty()) {
-            Text("No eggs in the garden.", fontSize = 12.sp, color = TextMuted)
+            Text("No eggs in the garden.", fontSize = 12.sp, color = AppTheme.colors.textMuted)
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val columns = ((maxWidth + TILE_SPACING) / (TILE_MIN_WIDTH + TILE_SPACING))
@@ -271,9 +187,9 @@ private fun EggTile(egg: GardenEggSnapshot, apiReady: Boolean, now: Long) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.85f)
-            .clip(RoundedCornerShape(10.dp))
-            .rarityBorder(rarity = entry?.rarity, width = 1.5.dp, shape = RoundedCornerShape(10.dp), alpha = 0.5f)
-            .background(SurfaceDark)
+            .clip(AppTheme.shapes.smallShape)
+            .rarityBorder(rarity = entry?.rarity, width = 1.5.dp, shape = AppTheme.shapes.smallShape, alpha = 0.5f)
+            .background(AppTheme.colors.surfaceHigh)
             .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
@@ -284,7 +200,7 @@ private fun EggTile(egg: GardenEggSnapshot, apiReady: Boolean, now: Long) {
             text = displayName,
             fontSize = 8.sp,
             fontWeight = FontWeight.Medium,
-            color = TextPrimary,
+            color = AppTheme.colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -308,7 +224,7 @@ private fun EggTile(egg: GardenEggSnapshot, apiReady: Boolean, now: Long) {
                         .fillMaxWidth(fraction)
                         .height(4.dp)
                         .background(
-                            if (isHatched) StatusConnected.copy(alpha = 0.8f)
+                            if (isHatched) AppTheme.colors.good.copy(alpha = 0.8f)
                             else color.copy(alpha = 0.8f)
                         ),
                 )
@@ -317,7 +233,7 @@ private fun EggTile(egg: GardenEggSnapshot, apiReady: Boolean, now: Long) {
             Text(
                 text = "${(fraction * 100).toInt()}%",
                 fontSize = 7.sp,
-                color = TextSecondary,
+                color = AppTheme.colors.textSecondary,
                 fontWeight = FontWeight.Medium,
                 lineHeight = 8.sp,
             )
@@ -329,7 +245,7 @@ private fun EggTile(egg: GardenEggSnapshot, apiReady: Boolean, now: Long) {
             text = timeText,
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isHatched) StatusConnected else Accent.copy(alpha = 0.8f),
+            color = if (isHatched) AppTheme.colors.good else AppTheme.colors.accent.copy(alpha = 0.8f),
             lineHeight = 10.sp,
         )
     }
@@ -358,8 +274,8 @@ private fun EggDetailDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceCard)
+                .clip(AppTheme.shapes.mediumShape)
+                .background(AppTheme.colors.surface)
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -371,7 +287,7 @@ private fun EggDetailDialog(
                 displayName,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextPrimary,
+                color = AppTheme.colors.textPrimary,
             )
 
             if (entry?.rarity != null) {
@@ -395,12 +311,12 @@ private fun EggDetailDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Progress", fontSize = 12.sp, color = TextSecondary)
+                    Text("Progress", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
                     Text(
                         if (isMature) "Ready!" else "${(fraction * 100).toInt()}%",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isMature) StatusConnected else TextPrimary,
+                        color = if (isMature) AppTheme.colors.good else AppTheme.colors.textPrimary,
                     )
                 }
 
@@ -417,7 +333,7 @@ private fun EggDetailDialog(
                             .fillMaxWidth(fraction)
                             .height(6.dp)
                             .background(
-                                if (isMature) StatusConnected.copy(alpha = 0.8f)
+                                if (isMature) AppTheme.colors.good.copy(alpha = 0.8f)
                                 else color.copy(alpha = 0.8f)
                             ),
                     )
@@ -431,8 +347,8 @@ private fun EggDetailDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Time left", fontSize = 12.sp, color = TextSecondary)
-                            Text(remaining, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            Text("Time left", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
+                            Text(remaining, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.colors.textPrimary)
                         }
                     }
                 }
@@ -442,8 +358,8 @@ private fun EggDetailDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Tile", fontSize = 12.sp, color = TextSecondary)
-                    Text("#${egg.tileId}", fontSize = 12.sp, color = TextPrimary)
+                    Text("Tile", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
+                    Text("#${egg.tileId}", fontSize = 12.sp, color = AppTheme.colors.textPrimary)
                 }
             }
 
@@ -459,7 +375,7 @@ private fun EggDetailDialog(
                     disabledContainerColor = Color(0xFF8B5CF6).copy(alpha = 0.2f),
                     disabledContentColor = Color.White.copy(alpha = 0.4f),
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = AppTheme.shapes.smallShape,
             ) {
                 Text(
                     if (isMature) "Hatch" else "Not ready",
@@ -492,8 +408,8 @@ private fun HatchedPetDialog(
     val eggEntry = remember(eggId, apiReady) { MgApi.findItem(eggId) }
     val name = pet.name?.ifBlank { null } ?: petEntry?.name ?: pet.petSpecies
     val color = rarityColor(petEntry?.rarity)
-    val ms = maxStr(pet.petSpecies, pet.targetScale)
-    val cs = curStr(pet.petSpecies, pet.xp, ms)
+    val ms = PetTileStrength.maxStr(pet.petSpecies, pet.targetScale)
+    val cs = PetTileStrength.curStr(pet.petSpecies, pet.xp, ms)
 
     // Animation state
     var phase by remember { mutableIntStateOf(PHASE_EGG_SHAKE) }
@@ -565,8 +481,8 @@ private fun HatchedPetDialog(
     Dialog(onDismissRequest = { if (phase >= PHASE_INFO) onDismiss() }) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceCard),
+                .clip(AppTheme.shapes.mediumShape)
+                .background(AppTheme.colors.surface),
             contentAlignment = Alignment.Center,
         ) {
             // White flash overlay
@@ -630,7 +546,7 @@ private fun HatchedPetDialog(
                         "Egg Hatched!",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = StatusConnected,
+                        color = AppTheme.colors.good,
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -639,7 +555,7 @@ private fun HatchedPetDialog(
                         name,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        color = AppTheme.colors.textPrimary,
                     )
 
                     if (petEntry?.rarity != null) {
@@ -663,12 +579,12 @@ private fun HatchedPetDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("STR", fontSize = 12.sp, color = TextSecondary)
+                            Text("STR", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
                             Text(
                                 "$cs/$ms",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (cs >= ms) Color(0xFFFBBF24) else Accent,
+                                color = if (cs >= ms) AppTheme.colors.warn else AppTheme.colors.accent,
                             )
                         }
 
@@ -679,7 +595,7 @@ private fun HatchedPetDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Mutations", fontSize = 12.sp, color = TextSecondary)
+                                Text("Mutations", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     sortMutations(pet.mutations).forEach { mutation ->
                                         SpriteImage(url = mutationSpriteUrl(mutation), size = 16.dp, contentDescription = mutation)
@@ -690,7 +606,7 @@ private fun HatchedPetDialog(
 
                         // Abilities chips
                         if (pet.abilities.isNotEmpty()) {
-                            Text("Abilities", fontSize = 12.sp, color = TextSecondary)
+                            Text("Abilities", fontSize = 12.sp, color = AppTheme.colors.textSecondary)
                             @OptIn(ExperimentalLayoutApi::class)
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
@@ -700,7 +616,7 @@ private fun HatchedPetDialog(
                                 pet.abilities.forEach { abilityId ->
                                     val abilityEntry = remember(abilityId, apiReady) { MgApi.getAbilities()[abilityId] }
                                     val displayName = abilityEntry?.name ?: abilityId
-                                    val bg = remember(abilityEntry?.color) { parseAbilityBrush(abilityEntry?.color) }
+                                    val bg = remember(abilityId, apiReady) { abilityBrush(abilityId) }
                                     Text(
                                         displayName,
                                         fontSize = 9.sp,
@@ -722,14 +638,14 @@ private fun HatchedPetDialog(
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusConnected),
-                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppTheme.colors.good),
+                        shape = AppTheme.shapes.smallShape,
                     ) {
                         Text(
                             "Nice!",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = AppTheme.colors.onGood,
                         )
                     }
                 }
