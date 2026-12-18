@@ -84,7 +84,7 @@ sealed class ClientEvent {
     ) : ClientEvent()
     data class EggsChanged(val eggs: List<GardenTile>) : ClientEvent()
     data class PetTeamsChanged(val teams: List<PetTeam>) : ClientEvent()
-    data class InventoryChanged(val items: JsonArray, val storages: JsonArray, val favoritedItemIds: List<String> = emptyList(), val magicDust: Double = 0.0) : ClientEvent()
+    data class InventoryChanged(val items: JsonArray, val storages: JsonArray, val favoritedItemIds: List<String> = emptyList(), val magicDust: Double = 0.0, val toolRing: JsonArray = JsonArray(emptyList())) : ClientEvent()
     data class ChatChanged(val messages: List<ChatMessage>) : ClientEvent()
     data class PlayersListChanged(val players: List<PlayerSnapshot>) : ClientEvent()
     data class DebugLog(val level: String, val message: String, val detail: String = "") : ClientEvent()
@@ -119,6 +119,36 @@ internal fun normalizeIncomingMessage(msg: JsonObject): JsonObject {
     }
 }
 
+/**
+ * Player fields that only carry a value once the server has accepted our
+ * mc_jwt cookie - a guest gets none of them. The field was `databaseUserId`
+ * until the server renamed it to `discordUserId`; we accept either so an
+ * older deployment keeps working. Any future rename shows up as a bogus
+ * 4800, so the failure path logs the keys the player actually has.
+ */
+private val AUTH_IDENTITY_KEYS = listOf("discordUserId", "databaseUserId")
+
+/** The first identity field [player] carries a value for, or null for a guest. */
+internal fun welcomeIdentityKey(player: JsonObject): String? =
+    AUTH_IDENTITY_KEYS.firstOrNull { key ->
+        player[key]?.jsonPrimitive?.contentOrNull != null
+    }
+
+/**
+ * The message the session fails with when the Welcome's own player [me] has no
+ * identity field, or null when the Welcome is accepted.
+ */
+internal fun welcomeAuthFailureMessage(me: JsonObject?): String? =
+    if (me != null && welcomeIdentityKey(me) == null) GUEST_SESSION_MESSAGE else null
+
+/**
+ * The cookie was accepted by the server, it just belongs to a guest account (the game
+ * signs in as a guest when it drops the Discord code), so say that instead of blaming
+ * the cookie.
+ */
+private const val GUEST_SESSION_MESSAGE =
+    "Signed in as a guest, not with your Discord account. Log in with Discord again."
+
 class RoomClient {
     companion object {
         private const val TAG = "RoomClient"
@@ -128,15 +158,6 @@ class RoomClient {
          * closes the socket after ten seconds without it.
          */
         private const val SOCKET_OPENED = """{"type":"SocketOpened"}"""
-
-        /**
-         * Player fields that only carry a value once the server has accepted our
-         * mc_jwt cookie - a guest gets none of them. The field was `databaseUserId`
-         * until the server renamed it to `discordUserId`; we accept either so an
-         * older deployment keeps working. Any future rename shows up as a bogus
-         * 4800, so the failure path logs the keys the player actually has.
-         */
-        private val AUTH_IDENTITY_KEYS = listOf("discordUserId", "databaseUserId")
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -447,15 +468,12 @@ class RoomClient {
         val me = players?.firstOrNull { el ->
             (el as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == playerId
         } as? JsonObject
-        val identityKey = me?.let { player ->
-            AUTH_IDENTITY_KEYS.firstOrNull { key ->
-                player[key]?.jsonPrimitive?.contentOrNull != null
-            }
-        }
-        if (me != null && identityKey == null) {
+        val identityKey = me?.let { player -> welcomeIdentityKey(player) }
+        val authFailure = welcomeAuthFailureMessage(me)
+        if (me != null && authFailure != null) {
             AppLog.e(TAG, "Auth failed, player found but no identity field")
             AppLog.e(TAG, "  keys=${me.keys}")
-            failAuth("Invalid mc_jwt cookie.")
+            failAuth(authFailure)
             return
         }
         AppLog.d(TAG, "Auth OK via $identityKey, me=${me != null} players=${players?.size ?: 0}")
@@ -907,7 +925,7 @@ class RoomClient {
 
     private fun emitInventory() {
         val me = gameState.getPlayer(playerId) ?: return
-        val payload = ClientEvent.InventoryChanged(me.inventory, me.storages, me.favoritedItemIds, me.magicDust)
+        val payload = ClientEvent.InventoryChanged(me.inventory, me.storages, me.favoritedItemIds, me.magicDust, me.toolRing)
         if (payload == lastInventoryPayload) return
         lastInventoryPayload = payload
         emit(payload)

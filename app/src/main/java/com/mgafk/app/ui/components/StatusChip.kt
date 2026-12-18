@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.components
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,18 +20,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mgafk.app.data.model.SessionStatus
-import com.mgafk.app.ui.theme.StatusConnected
-import com.mgafk.app.ui.theme.StatusConnecting
-import com.mgafk.app.ui.theme.StatusError
-import com.mgafk.app.ui.theme.StatusIdle
 
 @Composable
 fun StatusChip(status: SessionStatus, modifier: Modifier = Modifier) {
     val (targetColor, label) = when (status) {
-        SessionStatus.CONNECTED -> StatusConnected to "Connected"
-        SessionStatus.CONNECTING -> StatusConnecting to "Connecting"
-        SessionStatus.ERROR -> StatusError to "Error"
-        SessionStatus.IDLE -> StatusIdle to "Offline"
+        SessionStatus.CONNECTED -> AppTheme.colors.good to "Connected"
+        SessionStatus.CONNECTING -> AppTheme.colors.warn to "Connecting"
+        SessionStatus.ERROR -> AppTheme.colors.bad to "Error"
+        SessionStatus.IDLE -> AppTheme.colors.idle to "Offline"
     }
     val color by animateColorAsState(
         targetValue = targetColor,
@@ -40,7 +37,7 @@ fun StatusChip(status: SessionStatus, modifier: Modifier = Modifier) {
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(AppTheme.shapes.largeShape)
             .background(color.copy(alpha = 0.12f))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

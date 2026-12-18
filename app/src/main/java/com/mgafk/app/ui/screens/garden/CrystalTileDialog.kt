@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.screens.garden
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +23,6 @@ import com.mgafk.app.data.model.GardenTileRef
 import com.mgafk.app.data.repository.MgApi
 import com.mgafk.app.ui.components.GardenSurfacePicker
 import com.mgafk.app.ui.components.GardenTileState
-import com.mgafk.app.ui.theme.SurfaceCard
-import com.mgafk.app.ui.theme.TextMuted
-import com.mgafk.app.ui.theme.TextPrimary
 
 /**
  * Where to plant a shard: the whole garden, boardwalk included, since a crystal goes on either
@@ -56,20 +54,20 @@ fun CrystalTileDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceCard)
+                .clip(AppTheme.shapes.mediumShape)
+                .background(AppTheme.colors.surface)
                 .padding(16.dp),
         ) {
             Text(
                 "Plant ${entry?.name ?: type.toolId}",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextPrimary,
+                color = AppTheme.colors.textPrimary,
             )
             Text(
                 "Pick an empty tile. The boardwalk works too.",
                 fontSize = 10.sp,
-                color = TextMuted,
+                color = AppTheme.colors.textMuted,
                 modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
             )
 

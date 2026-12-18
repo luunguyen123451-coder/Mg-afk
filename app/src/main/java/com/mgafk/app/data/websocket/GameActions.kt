@@ -155,20 +155,29 @@ class GameActions(
      * `shop` is the lowercase shop key from the ShopSnapshot ("seed", "tool",
      * "egg", "decor", "dawn", …) - passed through as-is.
      *
-     * The item's `itemType` is derived from where the id appears in MgApi
-     * data, NOT from the shop key. The "tool" shop now mixes Tool entries
-     * (WateringCan, Shovel) with Decor entries (SeedSilo, FeedingTrough),
-     * so we can't infer itemType from the shop name anymore.
+     * [itemType] is the one the game's shop entry gives (ShopSnapshot.itemTypes): with it the
+     * purchase does not depend on the MG API catalogue, so an item the catalogue does not know
+     * yet (new in a game update) can still be bought. Without it, the type is derived from where
+     * the id appears in MgApi data, NOT from the shop key: the "tool" shop mixes Tool entries
+     * (WateringCan, Shovel) with Decor entries (SeedSilo, FeedingTrough). When neither knows
+     * the id, nothing is sent.
      */
-    fun purchaseShopItem(shop: String, itemId: String) {
-        val itemType = when {
+    fun purchaseShopItem(shop: String, itemId: String, itemType: String? = null) {
+        // No log here: android.util.Log is not available to the unit tests that call this.
+        val type = itemTypeFor(itemId, itemType) ?: return
+        sendPurchase(shop, type, itemId)
+    }
+
+    /** [fromShop] when the shop entry gave it, else the type MgApi's catalogue implies, else null. */
+    internal fun itemTypeFor(itemId: String, fromShop: String?): String? {
+        if (fromShop != null && fromShop in PURCHASABLE_ITEM_TYPES) return fromShop
+        return when {
             MgApi.getPlants().containsKey(itemId) -> "Seed"
             MgApi.getItems().containsKey(itemId) -> "Tool"
             MgApi.getEggs().containsKey(itemId) -> "Egg"
             MgApi.getDecors().containsKey(itemId) -> "Decor"
-            else -> return
+            else -> null
         }
-        purchaseShopItem(shop, itemType, itemId)
     }
 
     /**
@@ -179,7 +188,7 @@ class GameActions(
      * for the game's Buy All; it is not sent here, because the game only uses
      * it when the player can pay for the whole stack and has room for it.
      */
-    internal fun purchaseShopItem(shop: String, itemType: String, itemId: String) {
+    private fun sendPurchase(shop: String, itemType: String, itemId: String) {
         val idField = when (itemType) {
             "Seed" -> "species"
             "Tool" -> "toolId"
@@ -256,8 +265,13 @@ class GameActions(
             "mutation" to JsonPrimitive(mutation),
         ))
 
-    fun cropCleanser(tileObjectIdx: Int, growSlotIdx: Int) =
+    /**
+     * Removes a mutation from a crop with the cleanser [toolId] (CropCleanser, HydroCleanser,
+     * LunarCleanser). The message keeps the `CropCleanser` type for every cleanser (game 2198).
+     */
+    fun cropCleanser(tileObjectIdx: Int, growSlotIdx: Int, toolId: String) =
         game("CropCleanser", obj(
+            "toolId" to JsonPrimitive(toolId),
             "tileObjectIdx" to JsonPrimitive(tileObjectIdx),
             "growSlotIdx" to JsonPrimitive(growSlotIdx),
         ))
@@ -546,6 +560,10 @@ class GameActions(
     fun retrieveItemFromStorage(itemId: String, storageId: String) =
         moveItem(from = storageId, to = INVENTORY, itemId = itemId)
 
+    /** Moves a single unit of the [itemId] stack from [storageId] to the end of the inventory. */
+    fun retrieveOneFromStorage(itemId: String, storageId: String) =
+        moveItem(from = storageId, to = INVENTORY, itemId = itemId, quantity = 1)
+
     fun logItems() = game("LogItems")
 
     // =====================
@@ -575,6 +593,9 @@ class GameActions(
         private val ROOM_SCOPE = listOf("Room")
         private val GAME_SCOPE = listOf("Room", GAME)
         private val EMPTY_OBJ = JsonObject(emptyMap())
+
+        /** The `itemType`s PurchaseShopItem accepts (bundle 2485 still knows only these four). */
+        private val PURCHASABLE_ITEM_TYPES = setOf("Seed", "Tool", "Egg", "Decor")
 
         /** Envelope `type` for the commands that go through [quinoaCommand]. */
         private const val COMMAND_ENVELOPE = "QuinoaCommand"

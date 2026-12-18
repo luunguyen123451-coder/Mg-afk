@@ -13,12 +13,27 @@ android {
         applicationId = "com.mgafk.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "2.4.8"
+        versionCode = 92
+        versionName = "3.0.12"
+    }
+
+    signingConfigs {
+        // Release signing for CI only: the keystore lives in the GitHub
+        // secrets and reaches the build through these variables. Without them,
+        // nothing changes for a local build.
+        System.getenv("MGAFK_KEYSTORE_PATH")?.let { path ->
+            create("ci") {
+                storeFile = file(path)
+                storePassword = System.getenv("MGAFK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MGAFK_KEY_ALIAS")
+                keyPassword = System.getenv("MGAFK_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfigs.findByName("ci")?.let { signingConfig = it }
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -46,22 +61,6 @@ android {
         // jars on Windows and stalls builds. We don't gate releases on lint here.
         checkReleaseBuilds = false
         abortOnError = false
-    }
-
-    packaging {
-        resources {
-            // Ktor/Netty ships multiple jars that each contain META-INF/INDEX.LIST,
-            // io.netty.versions.properties, etc. Pick the first one found.
-            pickFirsts += listOf(
-                "META-INF/INDEX.LIST",
-                "META-INF/io.netty.versions.properties",
-                "META-INF/DEPENDENCIES",
-                "META-INF/LICENSE",
-                "META-INF/LICENSE.txt",
-                "META-INF/NOTICE",
-                "META-INF/NOTICE.txt",
-            )
-        }
     }
 }
 
@@ -102,14 +101,6 @@ dependencies {
 
     // WorkManager (periodic watchdog that re-arms the AFK service)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
-
-    // Ktor (embedded HTTP/WebSocket server for RemoteControlServer)
-    val ktorVersion = "2.3.12"
-    implementation("io.ktor:ktor-server-core:$ktorVersion")
-    implementation("io.ktor:ktor-server-netty:$ktorVersion")
-    implementation("io.ktor:ktor-server-websockets:$ktorVersion")
-    implementation("io.ktor:ktor-server-content-negotiation:$ktorVersion")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
 
     testImplementation("junit:junit:4.13.2")
 }

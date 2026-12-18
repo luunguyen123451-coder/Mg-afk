@@ -1,5 +1,6 @@
 package com.mgafk.app.ui.screens.shops
 
+import com.mgafk.app.ui.theme.AppTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,9 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,43 +52,13 @@ import com.mgafk.app.data.repository.ShopItemBuyState
 import com.mgafk.app.data.repository.buyState
 import com.mgafk.app.ui.components.AppCard
 import com.mgafk.app.ui.components.SpriteImage
-import com.mgafk.app.ui.theme.Accent
-import com.mgafk.app.ui.theme.SurfaceDark
-import com.mgafk.app.ui.theme.TextMuted
-import com.mgafk.app.ui.theme.TextPrimary
+import com.mgafk.app.ui.theme.rarityColor
 import com.mgafk.app.ui.theme.rarityBorder
 import kotlinx.coroutines.delay
+import com.mgafk.app.data.repository.CoreShops
 
-private val StatusError = Color(0xFFF87171)
 
-// Game-authentic rarity colors (from Gemini theme definitions)
-private val RarityCommon = Color(0xFFE7E7E7)
-private val RarityUncommon = Color(0xFF67BD4D)
-private val RarityRare = Color(0xFF0071C6)
-private val RarityLegendary = Color(0xFFFFC734)
-private val RarityMythical = Color(0xFF9944A7)
-private val RarityDivine = Color(0xFFFF7835)
-private val RarityCelestial = Color(0xFFFF00FF)
 
-private fun rarityColor(rarity: String?): Color = when (rarity?.lowercase()) {
-    "common" -> RarityCommon
-    "uncommon" -> RarityUncommon
-    "rare" -> RarityRare
-    "legendary" -> RarityLegendary
-    "mythical", "mythic" -> RarityMythical
-    "divine" -> RarityDivine
-    "celestial" -> RarityCelestial
-    else -> TextMuted
-}
-
-private val CORE_SHOPS = listOf(
-    "Seeds" to "seed",
-    "Tools" to "tool",
-    "Eggs" to "egg",
-    "Decors" to "decor",
-)
-
-private val CORE_SHOP_KEYS = CORE_SHOPS.map { it.second }.toSet()
 
 /** Emits one AppCard per shop category. Call inside a Column with spacedBy. */
 @Composable
@@ -103,7 +75,7 @@ fun ShopsCards(
 ) {
     if (shops.isEmpty()) {
         AppCard(title = "Shops") {
-            Text("No shop data yet.", fontSize = 12.sp, color = TextMuted)
+            Text("No shop data yet.", fontSize = 12.sp, color = AppTheme.colors.textMuted)
         }
         return
     }
@@ -117,9 +89,9 @@ fun ShopsCards(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Accent.copy(alpha = 0.1f))
-                .border(1.dp, Accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                .clip(AppTheme.shapes.smallShape)
+                .background(AppTheme.colors.accent.copy(alpha = 0.1f))
+                .border(1.dp, AppTheme.colors.accent.copy(alpha = 0.25f), AppTheme.shapes.smallShape)
                 .clickable { onDismissTip() }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
@@ -136,7 +108,7 @@ fun ShopsCards(
                     Text(
                         text = tipText,
                         fontSize = 11.sp,
-                        color = Accent,
+                        color = AppTheme.colors.accent,
                         lineHeight = 15.sp,
                     )
                 }
@@ -144,7 +116,7 @@ fun ShopsCards(
                     text = "OK",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Accent,
+                    color = AppTheme.colors.accent,
                     modifier = Modifier.clickable { onDismissTip() },
                 )
             }
@@ -160,21 +132,21 @@ fun ShopsCards(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(StatusError.copy(alpha = 0.15f))
-                .border(1.dp, StatusError.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                .clip(AppTheme.shapes.smallShape)
+                .background(AppTheme.colors.bad.copy(alpha = 0.15f))
+                .border(1.dp, AppTheme.colors.bad.copy(alpha = 0.3f), AppTheme.shapes.smallShape)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
                 text = purchaseError,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = StatusError,
+                color = AppTheme.colors.bad,
             )
         }
     }
 
-    CORE_SHOPS.forEach { (label, key) ->
+    CoreShops.LABELED.forEach { (label, key) ->
         val shop = shops.find { it.type == key }
         ShopCategoryCard(
             label = label,
@@ -187,10 +159,10 @@ fun ShopsCards(
         )
     }
 
-    shops.filter { it.type !in CORE_SHOP_KEYS }.forEach { shop ->
-        val isActive = shop.itemNames.isNotEmpty() || shop.secondsUntilRestock > 0
+    shops.filter { it.type !in CoreShops.KEYS }.forEach { shop ->
+        val isActive = shop.itemNames.isNotEmpty() || shop.secondsUntilRestock(System.currentTimeMillis()) > 0
         if (!isActive) return@forEach
-        // Alerts and Autobuy label these "Rain Shop", "Amber Shop"... - match them.
+        // Alerts label these "Rain Shop", "Amber Shop"... - match them.
         val label = "${shop.type.replaceFirstChar { it.uppercase() }} Shop"
         ShopCategoryCard(
             label = label,
@@ -216,17 +188,16 @@ private fun ShopCategoryCard(
     onBuyAll: (itemName: String) -> Unit,
 ) {
     val items = shop?.itemNames ?: emptyList()
-    val restockSec = shop?.secondsUntilRestock ?: 0
     val shopType = shop?.type ?: ""
 
     AppCard(
         title = label,
-        trailing = { RestockTimer(restockSec) },
+        trailing = { RestockTimer(shop) },
         collapsible = true,
         persistKey = "shops.${shop?.type ?: label}",
     ) {
         if (items.isEmpty()) {
-            Text("Empty", fontSize = 11.sp, color = TextMuted)
+            Text("Empty", fontSize = 11.sp, color = AppTheme.colors.textMuted)
         } else {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -285,12 +256,12 @@ private fun ShopItemTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(AppTheme.shapes.smallShape)
                 .then(
-                    if (inShop) Modifier.rarityBorder(rarity = rarity, width = 1.5.dp, shape = RoundedCornerShape(10.dp), alpha = borderAlpha)
-                    else Modifier.border(1.5.dp, TextMuted.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                    if (inShop) Modifier.rarityBorder(rarity = rarity, width = 1.5.dp, shape = AppTheme.shapes.smallShape, alpha = borderAlpha)
+                    else Modifier.border(1.5.dp, AppTheme.colors.textMuted.copy(alpha = 0.3f), AppTheme.shapes.smallShape)
                 )
-                .background(SurfaceDark)
+                .background(AppTheme.colors.surfaceHigh)
                 // Use combinedClickable instead of pointerInput(Unit). The latter
                 // captures the onBuy/onBuyAll lambdas at first composition and
                 // never refreshes, so when the shop restocks and the item order
@@ -319,7 +290,7 @@ private fun ShopItemTile(
                 text = displayName,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (dimmed) TextMuted else TextPrimary,
+                color = if (dimmed) AppTheme.colors.textMuted else AppTheme.colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -336,14 +307,14 @@ private fun ShopItemTile(
                     .offset(x = 4.dp, y = (-4).dp)
                     .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                     .clip(CircleShape)
-                    .background(Accent),
+                    .background(AppTheme.colors.accent),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "$stock",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SurfaceDark,
+                    color = AppTheme.colors.surfaceHigh,
                     textAlign = TextAlign.Center,
                     lineHeight = 9.sp,
                 )
@@ -355,6 +326,7 @@ private fun ShopItemTile(
             val label = when (buyState) {
                 ShopItemBuyState.Owned -> "OWNED"
                 ShopItemBuyState.MaxReached -> "MAX"
+                ShopItemBuyState.InventoryFull -> "FULL"
                 ShopItemBuyState.Buyable -> ""
             }
             Box(
@@ -369,7 +341,7 @@ private fun ShopItemTile(
                     text = label,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
+                    color = AppTheme.colors.textPrimary,
                     lineHeight = 10.sp,
                 )
             }
@@ -378,13 +350,16 @@ private fun ShopItemTile(
 }
 
 @Composable
-private fun RestockTimer(initialSeconds: Int) {
-    var remaining by remember(initialSeconds) { mutableStateOf(initialSeconds) }
-    LaunchedEffect(initialSeconds) {
-        while (remaining > 0) { delay(1000); remaining-- }
+private fun RestockTimer(shop: ShopSnapshot?) {
+    // Counts down against the shop's deadline rather than from a starting value, so a restock
+    // (a new deadline) picks up on its own and a paused screen never drifts.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { delay(1000); nowMs = System.currentTimeMillis() }
     }
+    val remaining = shop?.secondsUntilRestock(nowMs) ?: 0
 
-    val color = if (remaining <= 60) Accent else Accent.copy(alpha = 0.6f)
+    val color = if (remaining <= 60) AppTheme.colors.accent else AppTheme.colors.accent.copy(alpha = 0.6f)
 
     Text(
         text = "%02d:%02d".format(remaining / 60, remaining % 60),

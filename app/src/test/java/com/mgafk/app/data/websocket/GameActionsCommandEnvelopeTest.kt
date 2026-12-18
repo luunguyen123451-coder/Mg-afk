@@ -1,6 +1,7 @@
 package com.mgafk.app.data.websocket
 
 import com.mgafk.app.data.AppJson
+import com.mgafk.app.data.model.PetTeamEmblem
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -60,6 +61,21 @@ class GameActionsCommandEnvelopeTest {
         assertEquals(3, command?.get("slotsIndex")?.jsonPrimitive?.intOrNull)
     }
 
+    /**
+     * Bundle 1116 added `cropItemId` to HarvestCrop: the client mints the id the produce
+     * item will carry, and the reducer needs it to build that item. A harvest without one
+     * is rejected while every other action keeps working.
+     */
+    @Test fun `harvest mints the id the produce item will carry`() {
+        actions.harvestCrop(slot = 12, slotsIndex = 3)
+        val mintedId = lastCommand()["cropItemId"]?.jsonPrimitive?.contentOrNull
+        assertTrue(mintedId.orEmpty().isNotBlank())
+
+        // Never reused: each harvest produces its own item, so each needs its own id.
+        actions.harvestCrop(slot = 13, slotsIndex = 4)
+        assertNotEquals(mintedId, lastCommand()["cropItemId"]?.jsonPrimitive?.contentOrNull)
+    }
+
     @Test fun `potting is wrapped too`() {
         sequencer.seed(0)
 
@@ -83,6 +99,38 @@ class GameActionsCommandEnvelopeTest {
         // Otherwise every pot gets its own.
         actions.potPlant(slot = 6)
         assertNotEquals(mintedId, lastCommand()["plantItemId"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    /**
+     * The game's emblem is an object discriminated on `type`, not a string. Sending a string
+     * gets the command dropped by the reducer.
+     */
+    @Test fun `setPetTeamEmblem sends the emblem as the object the game expects`() {
+        actions.setPetTeamEmblem("t1", PetTeamEmblem.Letter(16))
+        assertWrapped("SetPetTeamEmblem")
+        lastCommand()["emblem"]!!.jsonObject.let { emblem ->
+            assertEquals("number", emblem["type"]?.jsonPrimitive?.contentOrNull)
+            assertEquals(16, emblem["number"]?.jsonPrimitive?.intOrNull)
+        }
+
+        actions.setPetTeamEmblem("t1", PetTeamEmblem.Pet("Peacock"))
+        lastCommand()["emblem"]!!.jsonObject.let { emblem ->
+            assertEquals("pet", emblem["type"]?.jsonPrimitive?.contentOrNull)
+            assertEquals("Peacock", emblem["petSpecies"]?.jsonPrimitive?.contentOrNull)
+        }
+
+        actions.setPetTeamEmblem("t1", PetTeamEmblem.Icon("rainbow"))
+        assertEquals("rainbow", lastCommand()["emblem"]!!.jsonObject["icon"]?.jsonPrimitive?.contentOrNull)
+
+        actions.setPetTeamEmblem("t1", PetTeamEmblem.Cosmetic("TopHat"))
+        assertEquals("TopHat", lastCommand()["emblem"]!!.jsonObject["cosmetic"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    /** An emblem this build cannot describe must not be guessed at over the wire. */
+    @Test fun `setPetTeamEmblem sends nothing for an unknown emblem`() {
+        val before = sent.size
+        actions.setPetTeamEmblem("t1", PetTeamEmblem.Unknown)
+        assertEquals(before, sent.size)
     }
 
     @Test fun `savePetTeam says whether the team is new`() {
@@ -117,7 +165,7 @@ class GameActionsCommandEnvelopeTest {
         assertWrapped("SellAllCrops")
 
         actions.putItemInStorage(itemId = "i1", storageId = "PetHutch")
-        assertWrapped("PutItemInStorage")
+        assertWrapped("MoveItem")
 
         actions.toggleLockItem(itemId = "i1")
         assertWrapped("ToggleLockItem")
@@ -135,13 +183,6 @@ class GameActionsCommandEnvelopeTest {
         )
         assertNull(msg["command"])
         assertNull(msg["commandSequence"])
-    }
-
-    @Test fun `ping stays a plain message`() {
-        actions.ping(id = 1234L)
-
-        assertFlat("Ping")
-        assertEquals(1234L, lastMessage()["id"]?.jsonPrimitive?.longOrNull)
     }
 
     @Test fun `player position stays a plain message`() {
@@ -235,10 +276,6 @@ class GameActionsCommandEnvelopeTest {
         assertWrapped("Preserve")
         assertEquals(2, lastCommand()["growSlotIdx"]?.jsonPrimitive?.intOrNull)
 
-        actions.swapItemWithStorage(storageId = "PetHutch", inventoryItemId = "i1", storageItemId = "s1")
-        assertWrapped("SwapItemWithStorage")
-        assertEquals("s1", lastCommand()["storageItemId"]?.jsonPrimitive?.contentOrNull)
-
         actions.applyPetTeam(teamId = "t1")
         assertWrapped("ApplyPetTeam")
         assertEquals("t1", lastCommand()["teamId"]?.jsonPrimitive?.contentOrNull)
@@ -250,6 +287,67 @@ class GameActionsCommandEnvelopeTest {
         actions.equipPetCosmetic(petItemId = "p1", slotCategory = "Hat", cosmeticId = "c1")
         assertWrapped("EquipPetCosmetic")
         assertEquals("Hat", lastCommand()["slotCategory"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    /**
+     * Bundle 1422 folded every inventory and storage move (PutItemInStorage,
+     * RetrieveItemFromStorage, MoveStorageItem, MoveInventoryItem, SwapItemWithStorage) into
+     * one MoveItem naming both sides. The old commands are gone from the game.
+     */
+    @Test fun `storing an item is a MoveItem out of the inventory`() {
+        actions.putItemInStorage(itemId = "OrangeTulip", storageId = "SeedSilo")
+
+        assertWrapped("MoveItem")
+        val command = lastCommand()
+        assertEquals("inventory", command["from"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("SeedSilo", command["to"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("OrangeTulip", command["itemId"]?.jsonPrimitive?.contentOrNull)
+        // Left out, the item lands at the end and the whole stack moves, as in the game.
+        assertNull(command["beforeItemId"])
+        assertNull(command["quantity"])
+        assertNull(command["evictionItemId"])
+        assertNull(command["storageId"])
+    }
+
+    @Test fun `retrieving an item is a MoveItem into the inventory`() {
+        actions.retrieveItemFromStorage(itemId = "pet_1", storageId = "PetHutch")
+
+        assertWrapped("MoveItem")
+        val command = lastCommand()
+        assertEquals("PetHutch", command["from"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("inventory", command["to"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("pet_1", command["itemId"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    /** BR-52: a mutation potion comes out of the Tool Shack one unit at a time. */
+    @Test fun `retrieving one unit is a MoveItem with quantity 1`() {
+        actions.retrieveOneFromStorage(itemId = "GoldPotion", storageId = "ToolShack")
+
+        assertWrapped("MoveItem")
+        val command = lastCommand()
+        assertEquals("ToolShack", command["from"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("inventory", command["to"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("GoldPotion", command["itemId"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(1, command["quantity"]?.jsonPrimitive?.intOrNull)
+        assertNull(command["beforeItemId"])
+        assertNull(command["evictionItemId"])
+    }
+
+    @Test fun `a move can place the item, split a stack or swap`() {
+        actions.moveItem(
+            from = "inventory",
+            to = "SeedSilo",
+            itemId = "OrangeTulip",
+            quantity = 3,
+            beforeItemId = "PricklyPear",
+            evictionItemId = "Carrot",
+        )
+
+        assertWrapped("MoveItem")
+        val command = lastCommand()
+        assertEquals("PricklyPear", command["beforeItemId"]?.jsonPrimitive?.contentOrNull)
+        assertEquals(3, command["quantity"]?.jsonPrimitive?.intOrNull)
+        assertEquals("Carrot", command["evictionItemId"]?.jsonPrimitive?.contentOrNull)
     }
 
     @Test fun `markChatRead is room scoped`() {
@@ -278,7 +376,6 @@ class GameActionsCommandEnvelopeTest {
         sequencer.seed(10)
 
         actions.harvestCrop(slot = 1)
-        actions.ping(id = 1L)
         actions.move(x = 1.0, y = 1.0)
         actions.teleport(x = 1.0, y = 1.0)
         actions.chat("hi")
@@ -318,5 +415,22 @@ class GameActionsCommandEnvelopeTest {
             json.parseToJsonElement(it).jsonObject["requestId"]?.jsonPrimitive?.contentOrNull
         }
         assertEquals(2, requestIds.toSet().size)
+    }
+
+    /**
+     * Bundle 1292 made `viewMode` mandatory on PurchaseShopItem: without it the server
+     * answers invalid_message and nothing is bought. The game leaves `quantity` out for a
+     * single unit, and so do we.
+     */
+    @Test fun `a shop purchase says which view the shop is in`() {
+        actions.purchaseShopItem(shop = "seed", itemType = "Seed", itemId = "Carrot")
+
+        assertWrapped("PurchaseShopItem")
+        val command = lastCommand()
+        assertEquals("seed", command["shop"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("list", command["viewMode"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("Seed", command["item"]?.jsonObject?.get("itemType")?.jsonPrimitive?.contentOrNull)
+        assertEquals("Carrot", command["item"]?.jsonObject?.get("species")?.jsonPrimitive?.contentOrNull)
+        assertNull(command["quantity"])
     }
 }

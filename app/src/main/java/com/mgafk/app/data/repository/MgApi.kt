@@ -1,8 +1,6 @@
 package com.mgafk.app.data.repository
 
 import com.mgafk.app.data.AppLog
-import com.mgafk.app.data.model.WeatherEvent
-import com.mgafk.app.data.model.WeatherForecast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +20,7 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Client for https://mg-api.ariedam.fr
@@ -63,6 +62,8 @@ object MgApi {
         val hoursToMature: Double? = null,
         val maturitySellPrice: Double? = null,
         val color: String? = null,
+        // Ability-only: the gradient a couple of them are drawn with, instead of [color].
+        val abilityGradient: AbilityGradient? = null,
         val diet: List<String> = emptyList(),
         // Plant-only visual data (from `/data/plants`)
         val plantSprite: String? = null,
@@ -90,6 +91,10 @@ object MgApi {
         // ("Seed", "Dawn", "Egg"...). Empty when the API doesn't expose it
         // (older entries) - treat as the default shop for the category.
         val eligibleShops: List<String> = emptyList(),
+        // Tool-only: the mutation a mutation potion grants ("Ambershine" for AmberlitPotion).
+        val grantedMutation: String? = null,
+        // Tool-only: the mutation groups a cleanser removes (["Hydro", "Lunar"] for CropCleanser).
+        val clearsMutationGroups: List<String> = emptyList(),
     ) {
         val rarityIndex: Int get() = RARITY_ORDER.indexOf(rarity).let { if (it < 0) RARITY_ORDER.size else it }
 
@@ -98,6 +103,54 @@ object MgApi {
          * multi-crop plants like FavaBean), else 1 for an ordinary single-harvest plant. */
         val plantMaxGrowSlots: Int
             get() = plantSlotCapacity ?: plantSlotOffsets.size.takeIf { it > 0 } ?: 1
+    }
+
+    /** One colour stop of an ability's gradient: where it sits (0..1) and what it paints. */
+    data class GradientStop(val offset: Double, val color: String)
+
+    /**
+     * The gradient a couple of abilities are drawn with (Rainbow Granter, Gold Granter), as the
+     * API sends it. Abilities without one are a single [GameEntry.color].
+     */
+    data class AbilityGradient(val angleDegrees: Double, val stops: List<GradientStop>)
+
+    /**
+     * Reads an ability's `gradient` block, or null when it has none or holds too few stops to
+     * be one.
+     */
+    fun parseAbilityGradient(obj: JsonObject?): AbilityGradient? {
+        val gradient = obj?.get("gradient") as? JsonObject ?: return null
+        val stops = (gradient["colorStops"] as? JsonArray)
+            ?.mapNotNull { element ->
+                val stop = element as? JsonObject ?: return@mapNotNull null
+                val color = stop.prim("color")?.contentOrNull ?: return@mapNotNull null
+                GradientStop(
+                    offset = stop.prim("offset")?.doubleOrNull ?: 0.0,
+                    color = color,
+                )
+            }
+            ?.sortedBy { it.offset }
+            .orEmpty()
+        if (stops.size < 2) return null
+        return AbilityGradient(
+            angleDegrees = gradient.prim("angleDegrees")?.doubleOrNull ?: 0.0,
+            stops = stops,
+        )
+    }
+
+    /** Reads a tool's `grantedMutation`, or null when it has none or it is blank. */
+    fun parseGrantedMutation(obj: JsonObject?): String? {
+        val value = (obj?.get("grantedMutation") as? JsonPrimitive)?.contentOrNull ?: return null
+        return value.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Reads a cleanser's `clearsMutationGroups` as non-blank strings, or an empty list when the
+     * field is missing or not an array.
+     */
+    fun parseClearsMutationGroups(obj: JsonObject?): List<String> {
+        val array = obj?.get("clearsMutationGroups") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
     }
 
     /** Normalized slot offset from the plant data (x/y in tile units, rotation in degrees). */
@@ -123,6 +176,8 @@ object MgApi {
         val name: String,
         val coinMultiplier: Double,
         val sprite: String? = null,
+        /** The mutation group ("Hydro", "Lunar", "Growth"), null when the API does not expose it. */
+        val group: String? = null,
     )
 
     // ---- Public API ----
@@ -132,69 +187,43 @@ object MgApi {
         private set
 
     /**
-     * The Weather Station forecast: what is running now and what comes next.
-     *
-     * Not cached and not part of [preloadAll]: it is live data with second-level countdowns, so
-     * the caller refreshes it on its own schedule. Returns null on any failure, since a missing
-     * forecast just hides the card rather than breaking anything.
+     * Preload all categories in parallel. Call once at app startup.
+     * After this completes, all get*() calls return instantly from cache.
      */
-    suspend fun fetchWeatherStation(): WeatherForecast? = withContext(Dispatchers.IO) {
-        val dashboard = getJson("/weather-station")?.let(WeatherStationParser::parse)
-            ?: return@withContext null
-
-        // The dashboard only lists the next five events, and both a Hydro and a Lunar card have
-        // to be filled. Whichever kind that list happens to miss is asked for by name, which
-        // scans forward as far as it needs.
-        val now = System.currentTimeMillis()
-        val missing = buildList {
-            if (!dashboard.hasHydro(now)) add(WeatherEvent.GROUP_HYDRO)
-            if (!dashboard.hasLunar(now)) add(WeatherEvent.GROUP_LUNAR)
-        }
-        if (missing.isEmpty()) return@withContext dashboard
-
-        val extra: List<WeatherEvent> = fetchNextWeather(missing)
-        val combined = (dashboard.upcoming + extra)
-            .distinctBy { item: WeatherEvent -> item.startsAtMs to item.id }
-            .sortedBy { item: WeatherEvent -> item.startsAtMs }
-
-        dashboard.copy(upcoming = combined)
+    suspend fun preloadAll() {
+        loadAll()
     }
+
+    private val CATEGORIES = listOf("pets", "items", "plants", "decors", "eggs", "weathers", "abilities")
+
+    private val reloading = AtomicBoolean(false)
+
+    /** True while a category is missing or empty: its ids show up raw until a reload fills it. */
+    fun hasEmptyCategory(): Boolean = CATEGORIES.any { cache[it].isNullOrEmpty() }
 
     /**
-     * The next events among [ids], however far ahead they are. Empty on any failure.
+     * Fetches the catalogue again during the session (the game was updated, an id is unknown).
+     * The cache is not cleared first: a category is only replaced when its new load succeeds.
+     * One reload at a time: a call while one is running returns false at once.
      *
-     * Two are asked for rather than one: the endpoint counts from now and so can answer with the
-     * event that is running at this very moment, which is the Now card's business and gets
-     * filtered out of the upcoming list. The second entry is what guarantees a future one.
+     * @return true when the set of ids of a category changed (or an empty one got filled),
+     * i.e. the screens have something new to show.
      */
-    private fun fetchNextWeather(ids: List<String>): List<WeatherEvent> {
-        val query = ids.joinToString(",")
-        return getJson("/weather-station/next?ids=$query&count=2")
-            ?.let(WeatherStationParser::parseEvents)
-            .orEmpty()
-    }
-
-    /** One GET returning a parsed object, or null on any failure. */
-    private fun getJson(path: String): JsonObject? = try {
-        val request = Request.Builder()
-            .url("$BASE_URL$path")
-            .header("Accept", "application/json")
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                AppLog.w(TAG, "HTTP ${response.code} for $path")
-                null
-            } else {
-                response.body?.string()?.let { json.parseToJsonElement(it).jsonObject }
-            }
+    suspend fun reload(): Boolean {
+        if (!reloading.compareAndSet(false, true)) return false
+        try {
+            val before = CATEGORIES.associateWith { cache[it]?.keys?.toSet() ?: emptySet() }
+            loadAll()
+            val changed = CATEGORIES.any { (cache[it]?.keys?.toSet() ?: emptySet()) != before[it] }
+            AppLog.d(TAG, "Catalogue reloaded, changed=$changed")
+            return changed
+        } finally {
+            reloading.set(false)
         }
-    } catch (e: Exception) {
-        AppLog.w(TAG, "Request failed for $path: ${e.message}")
-        null
     }
 
-    suspend fun preloadAll() {
-        val categories = listOf("pets", "items", "plants", "decors", "eggs", "weathers", "abilities")
+    private suspend fun loadAll() {
+        val categories = CATEGORIES
         coroutineScope {
             val jobs = categories.map { cat ->
                 async(Dispatchers.IO) {
@@ -474,7 +503,8 @@ object MgApi {
             val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: id
             val coinMultiplier = obj["coinMultiplier"]?.jsonPrimitive?.doubleOrNull ?: 1.0
             val sprite = obj["sprite"]?.jsonPrimitive?.contentOrNull
-            val entry = MutationEntry(name = name, coinMultiplier = coinMultiplier, sprite = sprite)
+            val group = (obj["group"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val entry = MutationEntry(name = name, coinMultiplier = coinMultiplier, sprite = sprite, group = group)
             // Key by both internal id (e.g. "Ambercharged") and display name (e.g. "Amberbound")
             result[id] = entry
             if (name != id) result[name] = entry
@@ -495,7 +525,24 @@ object MgApi {
             ?: throw Exception("Empty body for /data/$category")
         val root = json.parseToJsonElement(body) as? JsonObject
             ?: throw Exception("Invalid JSON for /data/$category")
+        return parseCategory(category, root)
+    }
 
+    /** The field [key] when it is a plain value; null when missing or of another shape (object, array). */
+    private fun JsonObject?.prim(key: String): JsonPrimitive? = this?.get(key) as? JsonPrimitive
+
+    /** The plain-value elements of the array [key] as strings; any object or array inside is skipped. */
+    private fun JsonObject?.stringList(key: String): List<String> =
+        (this?.get(key) as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: emptyList()
+
+    /**
+     * Turns the `/data/[category]` response [root] into entries keyed by id. Pure: no HTTP, no cache.
+     * A field of an unexpected shape (an object where a string was expected) is read as missing,
+     * so it never costs the whole category.
+     */
+    internal fun parseCategory(category: String, root: JsonObject): LinkedHashMap<String, GameEntry> {
         val result = LinkedHashMap<String, GameEntry>()
         for ((id, element) in root) {
             val obj = element as? JsonObject
@@ -508,37 +555,31 @@ object MgApi {
                     ?.mapNotNull { el ->
                         val o = el as? JsonObject ?: return@mapNotNull null
                         SlotOffset(
-                            x = o["x"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                            y = o["y"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                            rotation = o["rotation"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                            x = o.prim("x")?.doubleOrNull ?: 0.0,
+                            y = o.prim("y")?.doubleOrNull ?: 0.0,
+                            rotation = o.prim("rotation")?.doubleOrNull ?: 0.0,
                         )
                     } ?: emptyList()
-                val plantEligibleShops = (seedObj?.get("eligibleShops") as? JsonArray)
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                    ?: emptyList()
                 result[id] = GameEntry(
                     id = id,
-                    name = seedObj?.get("name")?.jsonPrimitive?.contentOrNull
-                        ?: plantObj?.get("name")?.jsonPrimitive?.contentOrNull
+                    name = seedObj.prim("name")?.contentOrNull
+                        ?: plantObj.prim("name")?.contentOrNull
                         ?: id,
-                    sprite = seedObj?.get("sprite")?.jsonPrimitive?.contentOrNull,
-                    rarity = seedObj?.get("rarity")?.jsonPrimitive?.contentOrNull,
-                    cropSprite = cropObj?.get("sprite")?.jsonPrimitive?.contentOrNull,
-                    maxSizeMultiplier = cropObj?.get("maxSizeMultiplier")?.jsonPrimitive?.doubleOrNull,
-                    baseSellPrice = cropObj?.get("baseSellPrice")?.jsonPrimitive?.doubleOrNull,
-                    plantSprite = plantObj?.get("sprite")?.jsonPrimitive?.contentOrNull,
+                    sprite = seedObj.prim("sprite")?.contentOrNull,
+                    rarity = seedObj.prim("rarity")?.contentOrNull,
+                    cropSprite = cropObj.prim("sprite")?.contentOrNull,
+                    maxSizeMultiplier = cropObj.prim("maxSizeMultiplier")?.doubleOrNull,
+                    baseSellPrice = cropObj.prim("baseSellPrice")?.doubleOrNull,
+                    plantSprite = plantObj.prim("sprite")?.contentOrNull,
                     plantSlotOffsets = slotOffsets,
-                    plantSlotCapacity = plantObj?.get("slotCapacity")?.jsonPrimitive?.intOrNull,
-                    plantBaseTileScale = plantObj?.get("baseTileScale")?.jsonPrimitive?.doubleOrNull,
-                    plantTileTransformOrigin = plantObj?.get("tileTransformOrigin")?.jsonPrimitive?.contentOrNull,
-                    cropBaseTileScale = cropObj?.get("baseTileScale")?.jsonPrimitive?.doubleOrNull,
-                    cropTransformOrigin = cropObj?.get("transformOrigin")?.jsonPrimitive?.contentOrNull,
-                    eligibleShops = plantEligibleShops,
+                    plantSlotCapacity = plantObj.prim("slotCapacity")?.intOrNull,
+                    plantBaseTileScale = plantObj.prim("baseTileScale")?.doubleOrNull,
+                    plantTileTransformOrigin = plantObj.prim("tileTransformOrigin")?.contentOrNull,
+                    cropBaseTileScale = cropObj.prim("baseTileScale")?.doubleOrNull,
+                    cropTransformOrigin = cropObj.prim("transformOrigin")?.contentOrNull,
+                    eligibleShops = seedObj.stringList("eligibleShops"),
                 )
             } else {
-                val dietArray = (obj?.get("diet") as? JsonArray)
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                    ?: emptyList()
                 val faunaWeights = if (category == "eggs") {
                     (obj?.get("faunaSpawnWeights") as? JsonObject)
                         ?.mapValues { (it.value as? JsonPrimitive)?.doubleOrNull ?: 0.0 }
@@ -548,32 +589,32 @@ object MgApi {
                     (obj?.get("upgrades") as? JsonArray)
                         ?.mapNotNull { el ->
                             val o = el as? JsonObject ?: return@mapNotNull null
-                            val from = o["fromCapacitySlots"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-                            val to = o["toCapacitySlots"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                            val from = o.prim("fromCapacitySlots")?.intOrNull ?: return@mapNotNull null
+                            val to = o.prim("toCapacitySlots")?.intOrNull ?: return@mapNotNull null
                             val cost = (o["cost"] as? JsonObject)
-                                ?.get("dustQuantity")?.jsonPrimitive?.doubleOrNull?.toLong() ?: 0L
+                                .prim("dustQuantity")?.doubleOrNull?.toLong() ?: 0L
                             DecorUpgrade(from, to, cost)
                         }?.sortedBy { it.fromCapacitySlots } ?: emptyList()
                 } else emptyList()
-                val eligibleShops = (obj?.get("eligibleShops") as? JsonArray)
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                    ?: emptyList()
                 result[id] = GameEntry(
                     id = id,
-                    name = obj?.get("name")?.jsonPrimitive?.contentOrNull ?: id,
-                    sprite = obj?.get("sprite")?.jsonPrimitive?.contentOrNull,
-                    rarity = obj?.get("rarity")?.jsonPrimitive?.contentOrNull,
-                    maxScale = obj?.get("maxScale")?.jsonPrimitive?.doubleOrNull,
-                    hoursToMature = obj?.get("hoursToMature")?.jsonPrimitive?.doubleOrNull,
-                    maturitySellPrice = obj?.get("maturitySellPrice")?.jsonPrimitive?.doubleOrNull,
-                    color = obj?.get("color")?.jsonPrimitive?.contentOrNull,
-                    diet = dietArray,
+                    name = obj.prim("name")?.contentOrNull ?: id,
+                    sprite = obj.prim("sprite")?.contentOrNull,
+                    rarity = obj.prim("rarity")?.contentOrNull,
+                    maxScale = obj.prim("maxScale")?.doubleOrNull,
+                    hoursToMature = obj.prim("hoursToMature")?.doubleOrNull,
+                    maturitySellPrice = obj.prim("maturitySellPrice")?.doubleOrNull,
+                    color = obj.prim("color")?.contentOrNull,
+                    abilityGradient = if (category == "abilities") parseAbilityGradient(obj) else null,
+                    diet = obj.stringList("diet"),
                     faunaSpawnWeights = faunaWeights,
                     upgrades = upgrades,
-                    isOneTimePurchase = obj?.get("isOneTimePurchase")?.jsonPrimitive?.booleanOrNull == true,
-                    maxInventoryQuantity = obj?.get("maxInventoryQuantity")?.jsonPrimitive?.intOrNull,
-                    eligibleShops = eligibleShops,
-                    coinsToFullyReplenishHunger = obj?.get("coinsToFullyReplenishHunger")?.jsonPrimitive?.intOrNull,
+                    isOneTimePurchase = obj.prim("isOneTimePurchase")?.booleanOrNull == true,
+                    maxInventoryQuantity = obj.prim("maxInventoryQuantity")?.intOrNull,
+                    eligibleShops = obj.stringList("eligibleShops"),
+                    coinsToFullyReplenishHunger = obj.prim("coinsToFullyReplenishHunger")?.intOrNull,
+                    grantedMutation = parseGrantedMutation(obj),
+                    clearsMutationGroups = parseClearsMutationGroups(obj),
                 )
             }
         }

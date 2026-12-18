@@ -3,34 +3,30 @@ package com.mgafk.app.data.model
 import kotlinx.serialization.Serializable
 
 /**
- * Cấu hình tự động thu hoạch cây.
- * Thu hoạch khi cây đạt 100% VÀ thỏa điều kiện đột biến.
+ * Auto-harvest rules: a mature crop (size 100) is harvested only when it also matches the
+ * mutation filter and, optionally, the species filter. Ported from the secondary repo and
+ * wired into [com.mgafk.app.ui.actions.GardenActions].
  */
 @Serializable
 data class AutoHarvestConfig(
-    /** Bật/tắt tính năng */
+    /** Master switch. Off by default: nothing is harvested without the player asking. */
     val enabled: Boolean = false,
 
-    /** Điều kiện đột biến */
+    /** Mutation filter applied on top of maturity. */
     val mutationCondition: MutationCondition = MutationCondition.ANY,
 
-    /**
-     * Tên mutation cụ thể cần có (chỉ dùng khi mutationCondition = SPECIFIC).
-     * Ví dụ: "Rainbow", "Gold"
-     */
+    /** Exact mutation name required when [mutationCondition] is [MutationCondition.SPECIFIC], e.g. "Rainbow", "Gold". */
     val requiredMutation: String = "",
 
-    /**
-     * Chỉ thu hoạch cây thuộc loài này. Rỗng = tất cả loài.
-     */
+    /** Only harvest crops of this species. Blank = every species. */
     val speciesFilter: String = "",
 ) {
     enum class MutationCondition {
-        /** Thu hoạch bất kể có đột biến hay không */
+        /** No mutation required. */
         NONE,
-        /** Thu hoạch khi có bất kỳ đột biến nào */
+        /** At least one mutation. */
         ANY,
-        /** Thu hoạch khi có đột biến cụ thể */
+        /** A specific mutation (see [requiredMutation]). */
         SPECIFIC,
     }
 }
