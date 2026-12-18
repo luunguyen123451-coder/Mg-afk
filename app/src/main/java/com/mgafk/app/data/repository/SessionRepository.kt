@@ -16,6 +16,7 @@ import com.mgafk.app.data.model.Tip
 import com.mgafk.app.data.model.WatchlistItem
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import com.mgafk.app.data.AppJson
 

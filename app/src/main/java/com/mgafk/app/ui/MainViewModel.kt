@@ -44,6 +44,8 @@ import com.mgafk.app.ui.actions.RoomActions
 import com.mgafk.app.ui.actions.SessionContext
 import com.mgafk.app.ui.actions.ShopActions
 import com.mgafk.app.ui.actions.StorageActions
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
